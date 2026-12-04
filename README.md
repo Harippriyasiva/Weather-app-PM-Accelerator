@@ -20,66 +20,55 @@
 ---
 
 ## System Architecture
+## System Architecture & Request Workflow
 
 ```mermaid
-%%{init: {'flowchart': {'nodeSpacing': 45, 'rankSpacing': 55, 'curve': 'basis'}}}%%
-flowchart TD
-    subgraph Client ["Frontend Layer — React 19 + Vite"]
-        direction LR
-        UI["<b>Weather Dashboard & 3D Globe</b><br/>App.jsx • Three.js • OSM Map"]
-        CRUD_UI["<b>Saved Queries Manager</b><br/>Date-Range CRUD • Exports"]
-        Theme["<b>Adaptive Theme Engine</b><br/>Light / Dark CSS Variables"]
-    end
-
-    subgraph Server ["Unified Backend Layer — FastAPI + Uvicorn"]
+%%{init: {'flowchart': {'nodeSpacing': 35, 'rankSpacing': 70, 'curve': 'linear'}}}%%
+flowchart LR
+    subgraph Client ["1. Frontend (React 19 + Vite)"]
         direction TB
-        Static["<b>Static SPA Router</b><br/>Serves frontend/dist at /"]
-        API["<b>REST API Endpoints</b><br/>/api/*"]
-        Resolver["<b>Location Resolver</b><br/>GPS → Open-Meteo → Nominatim"]
-        WeatherEngine["<b>Weather Engine</b><br/>Open-Meteo → MET Norway"]
-        Exporter["<b>Report Serializer</b><br/>CSV • JSON • PDF"]
-        Cache["<b>In-Memory TTL Cache</b><br/>24h Geo • 10m Weather"]
+        UI["<b>Weather Dashboard</b><br/>3D Globe & OSM Map"]
+        CRUD_UI["<b>Saved Queries</b><br/>Date-Range CRUD & Export"]
     end
 
-    subgraph Storage_External ["Persistence & External APIs"]
-        direction LR
-        DB[("<b>SQLite3 DB</b><br/>weather.db")]
+    subgraph Server ["2. Backend (FastAPI + Uvicorn)"]
+        direction TB
+        Static["<b>SPA Router</b><br/>Serves React Build"]
+        API["<b>REST API (/api/*)</b><br/>Validation & Routing"]
+        Core["<b>Core Engines</b><br/>Location • Weather • Cache"]
+        Exporter["<b>Report Generator</b><br/>CSV • JSON • PDF"]
+    end
+
+    subgraph External ["3. Storage & External APIs"]
+        direction TB
+        DB[("<b>SQLite3</b><br/>weather.db")]
         OM["<b>Open-Meteo</b><br/>Forecast & Archive"]
         OSM["<b>OSM Nominatim</b><br/>Geocoding"]
-        MET["<b>MET Norway</b><br/>api.met.no Fallback"]
+        MET["<b>MET Norway</b><br/>429 Fallback"]
     end
 
-    UI -->|"GET /api/weather"| API
-    CRUD_UI -->|"CRUD /api/records"| API
-    CRUD_UI -->|"GET /api/export/*"| API
-    Static -.->|"Serves UI"| UI
+    Static -.-> UI
+    UI --> API
+    CRUD_UI --> API
 
-    API --> Resolver
-    API --> WeatherEngine
+    API --> Core
     API --> Exporter
     API <--> DB
 
-    Resolver <--> Cache
-    Resolver -->|"City / Zip"| OM
-    Resolver -->|"Landmarks / GPS"| OSM
+    Core --> OM
+    Core --> OSM
+    Core --> MET
 
-    WeatherEngine <--> Cache
-    WeatherEngine -->|"Primary"| OM
-    WeatherEngine -->|"429 Failover"| MET
-
-    %% High-Contrast Color Palette (Readable in both GitHub Dark & Light Modes)
     style Client fill:#1e3a8a,stroke:#60a5fa,stroke-width:2px,color:#ffffff
     style Server fill:#064e3b,stroke:#34d399,stroke-width:2px,color:#ffffff
-    style Storage_External fill:#4c1d95,stroke:#a78bfa,stroke-width:2px,color:#ffffff
+    style External fill:#4c1d95,stroke:#a78bfa,stroke-width:2px,color:#ffffff
 
     classDef frontNode fill:#2563eb,stroke:#93c5fd,stroke-width:1.5px,color:#ffffff
     classDef backNode fill:#047857,stroke:#6ee7b7,stroke-width:1.5px,color:#ffffff
-    classDef cacheNode fill:#b45309,stroke:#fcd34d,stroke-width:1.5px,color:#ffffff
     classDef extNode fill:#6d28d9,stroke:#c4b5fd,stroke-width:1.5px,color:#ffffff
 
-    class UI,CRUD_UI,Theme frontNode
-    class Static,API,Resolver,WeatherEngine,Exporter backNode
-    class Cache cacheNode
+    class UI,CRUD_UI frontNode
+    class Static,API,Core,Exporter backNode
     class DB,OM,OSM,MET extNode
 ```
 
