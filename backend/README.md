@@ -1,6 +1,6 @@
 # Weather Intel — Full-Stack Meteorological & Historical Analytics Platform
 
-**Live Application:** `https://<your-render-service>.onrender.com` *(Replace with your Render URL once deployed)*  
+**Live Application:** [https://weather-app-pm-accelerator-bt1z.onrender.com](https://weather-app-pm-accelerator-bt1z.onrender.com)  
 **Developer:** [Harippriya Sivakumar](https://www.linkedin.com/in/harippriyasivakumar/)
 
 ---
