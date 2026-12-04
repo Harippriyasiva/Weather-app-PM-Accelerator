@@ -19,36 +19,40 @@
 
 ---
 
-## System Architecture & Request Workflow
+## System Architecture
 
 ```mermaid
+%%{init: {'flowchart': {'nodeSpacing': 45, 'rankSpacing': 55, 'curve': 'basis'}}}%%
 flowchart TD
-    subgraph Client ["Frontend Layer (React 19 + Vite)"]
-        UI["Weather Dashboard & 3D Globe\n(App.jsx + Three.js + OpenStreetMap)"]
-        CRUD_UI["Saved Queries Manager\n(Date-Range CRUD & Exports)"]
-        Theme["Adaptive Light/Dark Theme Engine\n(CSS Variables + localStorage)"]
+    subgraph Client ["Frontend Layer — React 19 + Vite"]
+        direction LR
+        UI["<b>Weather Dashboard & 3D Globe</b><br/>App.jsx • Three.js • OSM Map"]
+        CRUD_UI["<b>Saved Queries Manager</b><br/>Date-Range CRUD • Exports"]
+        Theme["<b>Adaptive Theme Engine</b><br/>Light / Dark CSS Variables"]
     end
 
-    subgraph Server ["Unified Backend Layer (FastAPI + Uvicorn)"]
-        Static["Static SPA Router\n(Serves frontend/dist at /)"]
-        API["REST API Endpoints (/api/*)"]
-        Cache["In-Memory TTL Cache\n(24h Geo Cache | 10m Weather Cache)"]
-        Resolver["Multi-Tier Location Resolver\n(GPS Regex → Open-Meteo → Nominatim)"]
-        WeatherEngine["Resilient Weather Engine\n(Open-Meteo Primary → MET Norway Fallback)"]
-        Exporter["Report Serializer\n(CSV, JSON, fpdf2 PDF Generator)"]
+    subgraph Server ["Unified Backend Layer — FastAPI + Uvicorn"]
+        direction TB
+        Static["<b>Static SPA Router</b><br/>Serves frontend/dist at /"]
+        API["<b>REST API Endpoints</b><br/>/api/*"]
+        Resolver["<b>Location Resolver</b><br/>GPS → Open-Meteo → Nominatim"]
+        WeatherEngine["<b>Weather Engine</b><br/>Open-Meteo → MET Norway"]
+        Exporter["<b>Report Serializer</b><br/>CSV • JSON • PDF"]
+        Cache["<b>In-Memory TTL Cache</b><br/>24h Geo • 10m Weather"]
     end
 
-    subgraph Storage_External ["Persistence & Keyless External APIs"]
-        DB[("SQLite3 Database\n(weather.db)")]
-        OM["Open-Meteo APIs\n(Forecast, Archive, Geocoding)"]
-        OSM["OpenStreetMap Nominatim\n(Forward & Reverse Geocoding)"]
-        MET["MET Norway API\n(api.met.no Fallback)"]
+    subgraph Storage_External ["Persistence & External APIs"]
+        direction LR
+        DB[("<b>SQLite3 DB</b><br/>weather.db")]
+        OM["<b>Open-Meteo</b><br/>Forecast & Archive"]
+        OSM["<b>OSM Nominatim</b><br/>Geocoding"]
+        MET["<b>MET Norway</b><br/>api.met.no Fallback"]
     end
 
-    UI -->|GET /api/weather| API
-    CRUD_UI -->|POST / GET / PUT / DELETE /api/records| API
-    CRUD_UI -->|GET /api/export/csv, json, pdf| API
-    Static -->|Serves Compiled UI| UI
+    UI -->|"GET /api/weather"| API
+    CRUD_UI -->|"CRUD /api/records"| API
+    CRUD_UI -->|"GET /api/export/*"| API
+    Static -.->|"Serves UI"| UI
 
     API --> Resolver
     API --> WeatherEngine
@@ -56,12 +60,27 @@ flowchart TD
     API <--> DB
 
     Resolver <--> Cache
-    Resolver -->|City / Zip| OM
-    Resolver -->|Landmarks / Reverse GPS| OSM
+    Resolver -->|"City / Zip"| OM
+    Resolver -->|"Landmarks / GPS"| OSM
 
     WeatherEngine <--> Cache
-    WeatherEngine -->|Primary| OM
-    WeatherEngine -->|Automatic 429 Fallback| MET
+    WeatherEngine -->|"Primary"| OM
+    WeatherEngine -->|"429 Failover"| MET
+
+    %% High-Contrast Color Palette (Readable in both GitHub Dark & Light Modes)
+    style Client fill:#1e3a8a,stroke:#60a5fa,stroke-width:2px,color:#ffffff
+    style Server fill:#064e3b,stroke:#34d399,stroke-width:2px,color:#ffffff
+    style Storage_External fill:#4c1d95,stroke:#a78bfa,stroke-width:2px,color:#ffffff
+
+    classDef frontNode fill:#2563eb,stroke:#93c5fd,stroke-width:1.5px,color:#ffffff
+    classDef backNode fill:#047857,stroke:#6ee7b7,stroke-width:1.5px,color:#ffffff
+    classDef cacheNode fill:#b45309,stroke:#fcd34d,stroke-width:1.5px,color:#ffffff
+    classDef extNode fill:#6d28d9,stroke:#c4b5fd,stroke-width:1.5px,color:#ffffff
+
+    class UI,CRUD_UI,Theme frontNode
+    class Static,API,Resolver,WeatherEngine,Exporter backNode
+    class Cache cacheNode
+    class DB,OM,OSM,MET extNode
 ```
 
 ---
