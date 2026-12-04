@@ -204,9 +204,9 @@ const formatDayName = (dateStr, idx) => {
 
 export default function App() {
   const [theme, setTheme] = useState(() => {
-  const saved = localStorage.getItem("weather-intel-theme");
-  return saved === "dark" ? "dark" : "light";
-});
+    const saved = localStorage.getItem("weather-intel-theme");
+    return saved === "dark" ? "dark" : "light";
+  });
 
   const [activePage, setActivePage] = useState("dashboard");
   const [unit, setUnit] = useState("C");
@@ -216,6 +216,9 @@ export default function App() {
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
   const [showInfo, setShowInfo] = useState(false);
+  const [globeWidth, setGlobeWidth] = useState(() =>
+    typeof window !== "undefined" ? Math.min(440, window.innerWidth - 56) : 440
+  );
 
   // CRUD State (Page 2)
   const [formLoc, setFormLoc] = useState("");
@@ -230,6 +233,14 @@ export default function App() {
     document.documentElement.setAttribute("data-theme", theme);
     localStorage.setItem("weather-intel-theme", theme);
   }, [theme]);
+
+  useEffect(() => {
+    const handleResize = () => {
+      setGlobeWidth(Math.min(440, window.innerWidth - 56));
+    };
+    window.addEventListener("resize", handleResize);
+    return () => window.removeEventListener("resize", handleResize);
+  }, []);
 
   const toggleTheme = () => {
     setTheme((prev) => (prev === "light" ? "dark" : "light"));
@@ -415,22 +426,22 @@ export default function App() {
 
         <div className="topbar-actions">
           <button
-          type="button"
-          className="theme-toggle"
-          onClick={toggleTheme}
-          aria-label={`Switch to ${theme === "light" ? "dark" : "light"} mode`}
-          title={`Switch to ${theme === "light" ? "dark" : "light"} mode`}
+            type="button"
+            className="theme-toggle"
+            onClick={toggleTheme}
+            aria-label={`Switch to ${theme === "light" ? "dark" : "light"} mode`}
+            title={`Switch to ${theme === "light" ? "dark" : "light"} mode`}
           >
             <span className={`theme-icon ${theme === "light" ? "active" : ""}`}>
               <Icons.Sun />
-              </span>
-              <span className="theme-toggle-track">
-                <span className="theme-toggle-thumb" />
-              </span>
-              <span className={`theme-icon ${theme === "dark" ? "active" : ""}`}>
-                <Icons.Moon />
-              </span>
-            </button>
+            </span>
+            <span className="theme-toggle-track">
+              <span className="theme-toggle-thumb" />
+            </span>
+            <span className={`theme-icon ${theme === "dark" ? "active" : ""}`}>
+              <Icons.Moon />
+            </span>
+          </button>
 
           <button className="btn btn-white" onClick={() => setShowInfo(!showInfo)}>
             <Icons.Info /> PM Accelerator
@@ -633,7 +644,7 @@ export default function App() {
                     </div>
                     <Globe
                       ref={globeRef}
-                      width={440}
+                      width={globeWidth}
                       height={280}
                       backgroundColor="rgba(0,0,0,0)"
                       globeImageUrl="//unpkg.com/three-globe/example/img/earth-blue-marble.jpg"
@@ -696,14 +707,49 @@ export default function App() {
             </div>
 
             <form className="crud-form" onSubmit={handleSaveRecord}>
-              <input className="crud-input" required value={formLoc} onChange={(e) => setFormLoc(e.target.value)} placeholder="Location (City, Zip, GPS)" />
-              <input className="crud-input" required type="date" value={startDate} onChange={(e) => setStartDate(e.target.value)} />
-              <input className="crud-input" required type="date" value={endDate} onChange={(e) => setEndDate(e.target.value)} />
-              <input className="crud-input" value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Notes (optional)" />
+              <input
+                className="crud-input"
+                required
+                value={formLoc}
+                onChange={(e) => setFormLoc(e.target.value)}
+                placeholder="Location (City, Zip, GPS)"
+              />
+              <input
+                className="crud-input"
+                required
+                type="date"
+                data-placeholder="Start Date"
+                value={startDate}
+                onChange={(e) => setStartDate(e.target.value)}
+              />
+              <input
+                className="crud-input"
+                required
+                type="date"
+                data-placeholder="End Date"
+                value={endDate}
+                onChange={(e) => setEndDate(e.target.value)}
+              />
+              <input
+                className="crud-input"
+                value={notes}
+                onChange={(e) => setNotes(e.target.value)}
+                placeholder="Notes (optional)"
+              />
               <div style={{ display: "flex", gap: 8 }}>
                 <button type="submit" className="btn btn-primary">{editingId ? "Update" : "Save Record"}</button>
                 {editingId && (
-                  <button type="button" className="btn btn-white" onClick={() => { setEditingId(null); setFormLoc(""); setStartDate(""); setEndDate(""); setNotes(""); }}>
+                  <button
+                    type="button"
+                    className="btn btn-white"
+                    onClick={() => {
+                      setEditingId(null);
+                      setFormLoc("");
+                      setStartDate("");
+                      setEndDate("");
+                      setNotes("");
+                    }}
+                  >
                     Cancel
                   </button>
                 )}
