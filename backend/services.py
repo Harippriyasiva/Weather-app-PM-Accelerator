@@ -15,7 +15,6 @@ MET_NO_URL = "https://api.met.no/weatherapi/locationforecast/2.0/compact"
 
 USER_AGENT = {"User-Agent": "WeatherIntelApp/1.0 (https://weather-app-pm-accelerator-bt1z.onrender.com)"}
 
-# Pre-seeded popular cities + 24h cache so default & common searches never hit geocoding rate limits
 _GEO_CACHE: dict[str, tuple[float, dict]] = {
     "bengaluru": (1e18, {"name": "Bengaluru, Karnataka, India", "lat": 12.9716, "lon": 77.5946}),
     "bangalore": (1e18, {"name": "Bengaluru, Karnataka, India", "lat": 12.9716, "lon": 77.5946}),
@@ -23,8 +22,12 @@ _GEO_CACHE: dict[str, tuple[float, dict]] = {
     "new york": (1e18, {"name": "New York, New York, United States", "lat": 40.7128, "lon": -74.0060}),
     "london": (1e18, {"name": "London, England, United Kingdom", "lat": 51.5074, "lon": -0.1278}),
     "tokyo": (1e18, {"name": "Tokyo, Tokyo, Japan", "lat": 35.6762, "lon": 139.6503}),
+    "korea": (1e18, {"name": "Seoul, South Korea", "lat": 37.5665, "lon": 126.9780}),
+    "south korea": (1e18, {"name": "Seoul, South Korea", "lat": 37.5665, "lon": 126.9780}),
+    "norland": (1e18, {"name": "Norland, Haliburton County, Ontario, Canada", "lat": 44.7334, "lon": -78.8163}),
 }
 _WEATHER_CACHE: dict[tuple[float, float], tuple[float, dict]] = {}
+_RANGE_CACHE: dict[tuple, tuple[float, tuple]] = {}
 GEO_TTL = 86400
 WEATHER_TTL = 600
 
@@ -46,13 +49,15 @@ def _met_symbol_to_wmo(symbol: str) -> int:
     return 0
 
 
-async def _fetch_from_met_no(lat: float, lon: float) -> dict:
-    """Free, keyless official MET Norway API fallback formatted to match Open-Meteo's schema."""
+async def _fetch_met_raw(lat: float, lon: float) -> dict:
     async with httpx.AsyncClient(timeout=12, headers=USER_AGENT) as client:
         res = await client.get(MET_NO_URL, params={"lat": round(lat, 4), "lon": round(lon, 4)})
         res.raise_for_status()
-        raw = res.json()
+        return res.json()
 
+
+async def _fetch_from_met_no(lat: float, lon: float) -> dict:
+    raw = await _fetch_met_raw(lat, lon)
     timeseries = raw["properties"]["timeseries"]
     now_entry = timeseries[0]
     now_details = now_entry["data"]["instant"]["details"]
@@ -64,7 +69,7 @@ async def _fetch_from_met_no(lat: float, lon: float) -> dict:
     daily_buckets: dict[str, dict] = {}
 
     for item in timeseries:
-        ts = item["time"]  # e.g. "2026-12-04T06:00:00Z"
+        ts = item["time"]
         day_str = ts[:10]
         details = item["data"]["instant"]["details"]
         temp = details.get("air_temperature")
@@ -196,7 +201,7 @@ async def resolve_location(query: str):
     except httpx.HTTPError:
         pass
 
-    # 3. Fallback Search: OpenStreetMap Nominatim (Cities, Landmarks, Postal Codes)
+    # 3. Fallback Search: OpenStreetMap Nominatim
     try:
         async with httpx.AsyncClient(timeout=10, headers=USER_AGENT) as client:
             nom_res = await client.get(
@@ -240,7 +245,6 @@ async def fetch_live_and_forecast(lat: float, lon: float):
         "timezone": "auto",
     }
 
-    # Try Open-Meteo first; if rate-limited (429) on shared cloud IP, fall back immediately to MET Norway
     try:
         async with httpx.AsyncClient(timeout=8, headers=USER_AGENT) as client:
             res = await client.get(FORECAST_URL, params=params)
@@ -251,7 +255,6 @@ async def fetch_live_and_forecast(lat: float, lon: float):
     except httpx.HTTPError:
         pass
 
-    # Keyless Official Fallback: MET Norway API
     try:
         payload = await _fetch_from_met_no(lat, lon)
         _WEATHER_CACHE[coord_key] = (time.monotonic(), payload)
@@ -263,43 +266,72 @@ async def fetch_live_and_forecast(lat: float, lon: float):
 
 
 async def fetch_range_weather(lat: float, lon: float, start: date, end: date):
+    range_key = (round(lat, 2), round(lon, 2), start.isoformat(), end.isoformat())
+    now = time.monotonic()
+    if range_key in _RANGE_CACHE:
+        ts, cached_tuple = _RANGE_CACHE[range_key]
+        if now - ts < WEATHER_TTL:
+            return cached_tuple
+
     today = date.today()
     url = ARCHIVE_URL if end < today else FORECAST_URL
     params = {
-        "latitude": lat,
-        "longitude": lon,
+        "latitude": round(lat, 4),
+        "longitude": round(lon, 4),
         "start_date": start.isoformat(),
         "end_date": end.isoformat(),
         "daily": "temperature_2m_max,temperature_2m_min",
         "timezone": "auto",
     }
-    data = None
-    for attempt in range(3):
-        try:
-            async with httpx.AsyncClient(timeout=12, headers=USER_AGENT) as client:
-                res = await client.get(url, params=params)
-                if res.status_code == 429:
-                    await asyncio.sleep(1.5 * (attempt + 1))
-                    continue
+
+    # 1. Try Open-Meteo first
+    try:
+        async with httpx.AsyncClient(timeout=10, headers=USER_AGENT) as client:
+            res = await client.get(url, params=params)
+            if res.status_code == 200:
                 data = res.json()
-                break
-        except httpx.HTTPError:
-            if attempt == 2:
-                raise HTTPException(status_code=502, detail="Network error while fetching historical/range weather.")
-            await asyncio.sleep(1.0)
+                if "daily" in data and data["daily"].get("time"):
+                    daily = data["daily"]
+                    max_temps = [t for t in daily["temperature_2m_max"] if t is not None]
+                    min_temps = [t for t in daily["temperature_2m_min"] if t is not None]
+                    avg_max = round(sum(max_temps) / len(max_temps), 1) if max_temps else None
+                    avg_min = round(sum(min_temps) / len(min_temps), 1) if min_temps else None
+                    summary = "; ".join(
+                        f"{d}: {mn}°C – {mx}°C"
+                        for d, mn, mx in zip(daily["time"], daily["temperature_2m_min"], daily["temperature_2m_max"])
+                    )
+                    result = (avg_max, avg_min, summary)
+                    _RANGE_CACHE[range_key] = (time.monotonic(), result)
+                    return result
+    except httpx.HTTPError:
+        pass
 
-    if not data or "daily" not in data or not data["daily"].get("time"):
-        reason = data.get("reason") if isinstance(data, dict) else None
-        raise HTTPException(status_code=400, detail=reason or "Could not fetch weather for that date range.")
+    # 2. Fallback to MET Norway for current/upcoming date ranges when Open-Meteo is rate-limited
+    if end >= today:
+        try:
+            raw = await _fetch_met_raw(lat, lon)
+            buckets: dict[str, list[float]] = {}
+            for item in raw["properties"]["timeseries"]:
+                day_str = item["time"][:10]
+                if start.isoformat() <= day_str <= end.isoformat():
+                    temp = item["data"]["instant"]["details"].get("air_temperature")
+                    if temp is not None:
+                        buckets.setdefault(day_str, []).append(temp)
 
-    daily = data["daily"]
-    max_temps = [t for t in daily["temperature_2m_max"] if t is not None]
-    min_temps = [t for t in daily["temperature_2m_min"] if t is not None]
+            if buckets:
+                days = sorted(buckets.keys())
+                daily_max = [round(max(buckets[d]), 1) for d in days]
+                daily_min = [round(min(buckets[d]), 1) for d in days]
+                avg_max = round(sum(daily_max) / len(daily_max), 1)
+                avg_min = round(sum(daily_min) / len(daily_min), 1)
+                summary = "; ".join(f"{d}: {mn}°C – {mx}°C" for d, mn, mx in zip(days, daily_min, daily_max))
+                result = (avg_max, avg_min, summary)
+                _RANGE_CACHE[range_key] = (time.monotonic(), result)
+                return result
+        except Exception:
+            pass
 
-    avg_max = round(sum(max_temps) / len(max_temps), 1) if max_temps else None
-    avg_min = round(sum(min_temps) / len(min_temps), 1) if min_temps else None
-    summary = "; ".join(
-        f"{d}: {mn}°C – {mx}°C"
-        for d, mn, mx in zip(daily["time"], daily["temperature_2m_min"], daily["temperature_2m_max"])
+    raise HTTPException(
+        status_code=502,
+        detail="Weather provider rate-limited on shared cloud IP. Please retry in a few seconds.",
     )
-    return avg_max, avg_min, summary
