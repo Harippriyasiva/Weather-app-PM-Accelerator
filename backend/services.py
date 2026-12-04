@@ -1,4 +1,6 @@
+import asyncio
 import re
+import time
 from datetime import datetime, date
 import httpx
 from fastapi import HTTPException
@@ -9,7 +11,13 @@ NOMINATIM_REVERSE_URL = "https://nominatim.openstreetmap.org/reverse"
 FORECAST_URL = "https://api.open-meteo.com/v1/forecast"
 ARCHIVE_URL = "https://archive-api.open-meteo.com/v1/archive"
 
-USER_AGENT = {"User-Agent": "WeatherIntelApp/1.0 (contact@weatherintel.local)"}
+USER_AGENT = {"User-Agent": "WeatherIntelApp/1.0 (https://weather-app-pm-accelerator-bt1z.onrender.com)"}
+
+# Lightweight in-memory TTL caches to avoid shared-IP rate limits on Render
+_GEO_CACHE: dict[str, tuple[float, dict]] = {}
+_WEATHER_CACHE: dict[tuple[float, float], tuple[float, dict]] = {}
+GEO_TTL = 86400     # 24 hours for city/coordinate lookups
+WEATHER_TTL = 600   # 10 minutes for live & 5-day forecast data
 
 
 def validate_dates(start_str: str, end_str: str):
@@ -29,6 +37,13 @@ async def resolve_location(query: str):
     q = query.strip()
     if not q:
         raise HTTPException(status_code=400, detail="Location cannot be empty.")
+
+    cache_key = q.lower()
+    now = time.monotonic()
+    if cache_key in _GEO_CACHE:
+        ts, cached_loc = _GEO_CACHE[cache_key]
+        if now - ts < GEO_TTL:
+            return cached_loc
 
     # 1. Direct GPS Coordinates ("lat, lon") -> Reverse Geocode
     coord_match = re.match(r"^(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)$", q)
@@ -66,14 +81,18 @@ async def resolve_location(query: str):
                             parts.append(p)
                     if parts:
                         label = ", ".join(parts)
-                        return {"name": f"{label} ({lat:.2f}°, {lon:.2f}°)", "lat": lat, "lon": lon}
+                        result = {"name": f"{label} ({lat:.2f}°, {lon:.2f}°)", "lat": lat, "lon": lon}
+                        _GEO_CACHE[cache_key] = (now, result)
+                        return result
         except httpx.HTTPError:
             pass
-        return {"name": f"Coordinates ({lat:.4f}°, {lon:.4f}°)", "lat": lat, "lon": lon}
+        result = {"name": f"Coordinates ({lat:.4f}°, {lon:.4f}°)", "lat": lat, "lon": lon}
+        _GEO_CACHE[cache_key] = (now, result)
+        return result
 
     # 2. Primary Search: Open-Meteo (Cities & Postal Codes)
     try:
-        async with httpx.AsyncClient(timeout=10) as client:
+        async with httpx.AsyncClient(timeout=10, headers=USER_AGENT) as client:
             res = await client.get(
                 GEOCODE_URL,
                 params={"name": q, "count": 1, "language": "en", "format": "json"},
@@ -87,11 +106,13 @@ async def resolve_location(query: str):
     if results:
         top = results[0]
         parts = [top.get("name"), top.get("admin1"), top.get("country")]
-        return {
+        result = {
             "name": ", ".join([p for p in parts if p]),
             "lat": top["latitude"],
             "lon": top["longitude"],
         }
+        _GEO_CACHE[cache_key] = (now, result)
+        return result
 
     # 3. Fallback Search: OpenStreetMap Nominatim (Temples, Landmarks & Addresses)
     try:
@@ -108,16 +129,25 @@ async def resolve_location(query: str):
     if nom_data:
         top_nom = nom_data[0]
         short_name = ", ".join(top_nom["display_name"].split(",")[:3])
-        return {
+        result = {
             "name": short_name,
             "lat": float(top_nom["lat"]),
             "lon": float(top_nom["lon"]),
         }
+        _GEO_CACHE[cache_key] = (now, result)
+        return result
 
     raise HTTPException(status_code=404, detail=f"Location '{query}' not found. Try a city, landmark, or 'lat, lon'.")
 
 
 async def fetch_live_and_forecast(lat: float, lon: float):
+    coord_key = (round(lat, 2), round(lon, 2))
+    now = time.monotonic()
+    if coord_key in _WEATHER_CACHE:
+        ts, cached_weather = _WEATHER_CACHE[coord_key]
+        if now - ts < WEATHER_TTL:
+            return cached_weather
+
     params = {
         "latitude": round(lat, 4),
         "longitude": round(lon, 4),
@@ -128,17 +158,29 @@ async def fetch_live_and_forecast(lat: float, lon: float):
         "timezone": "auto",
     }
     last_error = "Weather service temporarily unavailable."
-    for _ in range(2):
+    for attempt in range(3):
         try:
-            async with httpx.AsyncClient(timeout=12) as client:
+            async with httpx.AsyncClient(timeout=12, headers=USER_AGENT) as client:
                 res = await client.get(FORECAST_URL, params=params)
                 if res.status_code == 200:
-                    return res.json()
+                    payload = res.json()
+                    _WEATHER_CACHE[coord_key] = (time.monotonic(), payload)
+                    return payload
+                if res.status_code == 429:
+                    last_error = "Weather provider is busy on shared cloud IP. Please wait 5 seconds and retry."
+                    await asyncio.sleep(1.5 * (attempt + 1))
+                    continue
                 last_error = f"Weather provider returned status {res.status_code}."
         except httpx.HTTPError:
             last_error = "Unable to reach Open-Meteo weather API. Please retry."
+            await asyncio.sleep(1.0)
+
+    # Serve stale cache if available during transient rate limit
+    if coord_key in _WEATHER_CACHE:
+        return _WEATHER_CACHE[coord_key][1]
 
     raise HTTPException(status_code=502, detail=last_error)
+
 
 async def fetch_range_weather(lat: float, lon: float, start: date, end: date):
     today = date.today()
@@ -151,15 +193,24 @@ async def fetch_range_weather(lat: float, lon: float, start: date, end: date):
         "daily": "temperature_2m_max,temperature_2m_min",
         "timezone": "auto",
     }
-    try:
-        async with httpx.AsyncClient(timeout=12) as client:
-            res = await client.get(url, params=params)
-            data = res.json()
-    except httpx.HTTPError:
-        raise HTTPException(status_code=502, detail="Network error while fetching historical/range weather.")
+    data = None
+    for attempt in range(3):
+        try:
+            async with httpx.AsyncClient(timeout=12, headers=USER_AGENT) as client:
+                res = await client.get(url, params=params)
+                if res.status_code == 429:
+                    await asyncio.sleep(1.5 * (attempt + 1))
+                    continue
+                data = res.json()
+                break
+        except httpx.HTTPError:
+            if attempt == 2:
+                raise HTTPException(status_code=502, detail="Network error while fetching historical/range weather.")
+            await asyncio.sleep(1.0)
 
-    if "daily" not in data or not data["daily"].get("time"):
-        raise HTTPException(status_code=400, detail=data.get("reason", "Could not fetch weather for that date range."))
+    if not data or "daily" not in data or not data["daily"].get("time"):
+        reason = data.get("reason") if isinstance(data, dict) else None
+        raise HTTPException(status_code=400, detail=reason or "Could not fetch weather for that date range.")
 
     daily = data["daily"]
     max_temps = [t for t in daily["temperature_2m_max"] if t is not None]
