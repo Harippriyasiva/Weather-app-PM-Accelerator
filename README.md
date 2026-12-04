@@ -1,16 +1,26 @@
-# Weather Intel - Full-Stack Weather & Historical Analytics Platform
+<div align="center">
 
-[![Live Demo](https://img.shields.io/badge/Live_Demo-Render_Cloud-2563EB?style=for-the-badge&logo=render&logoColor=white)](https://weather-app-pm-accelerator-bt1z.onrender.com)
-[![GitHub Repository](https://img.shields.io/badge/Source_Code-GitHub-0F172A?style=for-the-badge&logo=github&logoColor=white)](https://github.com/Harippriyasiva/Weather-app-PM-Accelerator)
+# Weather Intel- Full-Stack Weather & Historical Analytics Platform
 
-**Live Application:** [https://weather-app-pm-accelerator-bt1z.onrender.com](https://weather-app-pm-accelerator-bt1z.onrender.com)  
-**Developer:** [Harippriya Sivakumar](https://www.linkedin.com/in/harippriyasivakumar/)  
-**Organization:** [Product Manager Accelerator (PM Accelerator)](https://www.linkedin.com/school/pmaccelerator/)
+<p>
+  <a href="https://weather-app-pm-accelerator-bt1z.onrender.com">
+    <img src="https://img.shields.io/badge/Live_Demo-Render_Cloud-2563EB?style=for-the-badge&logo=render&logoColor=white" alt="Live Demo" />
+  </a>
+  <a href="https://github.com/Harippriyasiva/Weather-app-PM-Accelerator">
+    <img src="https://img.shields.io/badge/Source_Code-GitHub-0F172A?style=for-the-badge&logo=github&logoColor=white" alt="GitHub Repository" />
+  </a>
+</p>
 
----
+<p>
+  <strong>Live Application:</strong> <a href="https://weather-app-pm-accelerator-bt1z.onrender.com">https://weather-app-pm-accelerator-bt1z.onrender.com</a><br />
+  <strong>Developed by:</strong> <a href="https://www.linkedin.com/in/harippriyasivakumar/">Harippriya Sivakumar</a><br />
+  <strong>Organizer:</strong> <a href="https://www.linkedin.com/school/pmaccelerator/">Product Manager Accelerator (PM Accelerator)</a>
+</p>
 
-## Overview
+</div>
 
+
+### Overview
 **Weather Intel** is a full-stack weather intelligence and historical analytics web application built with **React 19**, **FastAPI**, and **SQLite3**. Designed around user travel planning and meteorological research workflows, it delivers real-time global conditions, 5-day hourly and daily forecasts, interactive 3D coordinate exploration, persistent date-range weather logging, and one-click report exports (CSV, JSON, PDF)-all served from a single unified domain.
 
 ### How the Frontend & Backend Work Together
@@ -19,9 +29,7 @@
 
 ---
 
-## System Architecture
-## System Architecture & Request Workflow
-
+### System Architecture
 ```mermaid
 %%{init: {'flowchart': {'nodeSpacing': 35, 'rankSpacing': 70, 'curve': 'linear'}}}%%
 flowchart LR
@@ -72,10 +80,9 @@ flowchart LR
     class DB,OM,OSM,MET extNode
 ```
 
----
 
-## Complete Tech Stack
 
+### Complete Tech Stack
 | Layer | Technologies & Libraries | Role in System |
 | :--- | :--- | :--- |
 | **Frontend UI** | **React 19**, **Vite 8**, Vanilla CSS3 (Custom Properties) | Responsive single-page interface with Light/Dark mode toggle, custom SVG weather icons, and Bento grid layout |
@@ -87,10 +94,9 @@ flowchart LR
 | **External Data Providers** | **Open-Meteo**, **MET Norway (`api.met.no`)**, **OSM Nominatim** | Keyless global geocoding, real-time conditions, 5-day hourly/daily forecasts, and historical archive data |
 | **Cloud Hosting** | **Render** (Unified Web Service) | Single-URL cloud deployment building React and serving FastAPI over HTTPS |
 
----
 
-## Core Engineering Features
 
+### Core Engineering Features
 1. **Multi-Tier Global Location Resolution (`services.py`)**
    - Supports city names, postal codes, landmarks, browser geolocation, and raw `latitude, longitude` strings.
    - Chains regex coordinate parsing + Nominatim reverse geocoding for globe clicks, Open-Meteo Geocoding for cities/postal codes, and OpenStreetMap Nominatim for landmarks and addresses.
@@ -105,8 +111,7 @@ flowchart LR
 
 ---
 
-## Project Structure
-
+### Project Structure
 ```text
 weather-intel-fullstack/
 ├── backend/
@@ -129,8 +134,7 @@ weather-intel-fullstack/
 
 ---
 
-## REST API Reference
-
+### REST API Reference
 | Method | Endpoint | Description |
 | :--- | :--- | :--- |
 | `GET` | `/api/health` | Health check endpoint returning service status |
@@ -143,19 +147,18 @@ weather-intel-fullstack/
 
 ---
 
-## Running Locally
-
-### Prerequisites
+### Running Locally
+#### Prerequisites
 - **Python 3.10+**
 - **Node.js 18+**
 
-### 1. Clone the Repository
+#### 1. Clone the Repository
 ```bash
 git clone [https://github.com/Harippriyasiva/Weather-app-PM-Accelerator.git](https://github.com/Harippriyasiva/Weather-app-PM-Accelerator.git)
 cd Weather-app-PM-Accelerator
 ```
 
-### 2. Install Backend Dependencies & Start Server
+#### 2. Install Backend Dependencies & Start Server
 ```bash
 cd backend
 python -m venv venv
@@ -169,7 +172,7 @@ pip install -r requirements.txt
 uvicorn main:app --reload --port 8000
 ```
 
-### 3. Build Frontend (Single-URL Mode)
+#### 3. Build Frontend (Single-URL Mode)
 Open a second terminal in the project root:
 ```bash
 cd frontend
